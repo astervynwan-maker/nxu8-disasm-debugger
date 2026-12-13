@@ -2,12 +2,13 @@ import streamlit as st
 import pandas as pd
 import struct
 from core.decoder import NXU8Decoder
+from core.assembler import NXU8Assembler
 from scanner.gadget_finder import ROPGadgetScanner
 from ui.cpu_debugger import NXU8CPUSimulator
 
 st.set_page_config(page_title="nX-U8 / nX-U16 Disasm & ROP Debugger", page_icon="🔍", layout="wide")
-st.title("🔍 nX-U8 / nX-U16 Disassembler & Interactive ROP Debugger (v1.1.0)")
-st.caption("Công cụ dịch ngược mã máy Casio fx-580VN X / fx-880BTG, lọc Bad-Byte & gỡ lỗi thanh ghi từng bước")
+st.title("🔍 nX-U8 / nX-U16 Disassembler, Assembler & ROP Debugger (v1.2.0)")
+st.caption("Công cụ dịch ngược mã máy Casio fx-580VN X / fx-880BTG, biên dịch hợp ngữ & gỡ lỗi thanh ghi từng bước")
 
 def create_sample_rom() -> bytes:
     words = [
@@ -20,7 +21,7 @@ def create_sample_rom() -> bytes:
 col1, col2 = st.columns([1, 2.1], gap="large")
 with col1:
     st.subheader("1. Nạp Firmware / Dump ROM")
-    uploaded = st.file_uploader("Tải lên tệp ROM nhị phân (.bin)", type=["bin"])
+    uploaded = st.file_uploader("Tải lên tệp ROM hoặc Payload (.bin)", type=["bin"])
     base_hex = st.text_input("Địa chỉ nền (Base Address Hex):", value="0x13B9A")
     max_depth = st.slider("Độ sâu tối đa mỗi Gadget (số lệnh):", min_value=2, max_value=6, value=4)
     clean_only = st.checkbox("🛡️ Chỉ hiển thị Gadget sạch Bad-Byte (Không chứa 0x00)", value=False)
@@ -38,12 +39,13 @@ if "dbg_idx" not in st.session_state or st.session_state.get("dbg_base") != base
     st.session_state.cpu_sim = NXU8CPUSimulator(base_addr)
 
 with col2:
-    st.subheader("2. Không Gian Dịch Ngược & Gỡ Lỗi CPU")
-    tab_dbg, tab_g, tab_d, tab_sdk = st.tabs([
+    st.subheader("2. Không Gian Dịch Ngược, Biên Dịch & Gỡ Lỗi CPU")
+    tab_dbg, tab_g, tab_d, tab_asm, tab_sdk = st.tabs([
         "🖥️ Gỡ Lỗi Thanh Ghi CPU",
-        "🎯 ROP Gadgets Tìm Thấy",
-        "📜 Mã Hợp Ngữ (Disassembly)",
-        "📦 Xuất Từ Điển SDK"
+        "🎯 ROP Gadgets",
+        "📜 Disassembly",
+        "⚙️ Assembler (Hợp Ngữ -> Hex)",
+        "📦 Xuất SDK"
     ])
 
     with tab_dbg:
@@ -87,6 +89,25 @@ with col2:
 
     with tab_d:
         st.dataframe(pd.DataFrame(disasm)[["addr_hex", "machine_code", "mnemonic", "bad_byte", "description"]], use_container_width=True, hide_index=True)
+
+    with tab_asm:
+        st.markdown("##### ⚙️ Trình Biên Dịch Hợp Ngữ nX-U8 / nX-U16 sang Mã Máy Nhị Phân")
+        default_asm = "POP ER0\nPOP ER2\nADD ER0, ER2\nST ER0, [ER2]\nRT"
+        asm_input = st.text_area("Nhập mã hợp ngữ (mỗi lệnh 1 dòng):", value=default_asm, height=160)
+        if st.button("🔨 Biên Dịch Sang Mã Máy (.bin)", type="primary"):
+            try:
+                bin_out, asm_rep = NXU8Assembler.assemble_lines(asm_input)
+                st.success(f"✅ Biên dịch thành công **{len(bin_out)} Bytes** mã máy!")
+                st.dataframe(pd.DataFrame(asm_rep), use_container_width=True, hide_index=True)
+                st.code(bin_out.hex(" ").upper(), language="text")
+                st.download_button(
+                    label="⬇️ Tải Tệp Nhị Phân Đã Biên Dịch (custom_gadget.bin)",
+                    data=bytes(bin_out),
+                    file_name="custom_gadget.bin",
+                    mime="application/octet-stream"
+                )
+            except Exception as ex:
+                st.error(f"❌ Lỗi cú pháp hợp ngữ: {ex}")
 
     with tab_sdk:
         st.markdown("Copy đoạn cấu hình dưới đây dán thẳng vào `VERIFIED_PROFILES` của **`nxu8-rop-compiler-sdk`**:")
